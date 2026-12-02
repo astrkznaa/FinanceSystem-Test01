@@ -9,7 +9,7 @@ export async function handler() {
   try {
     const result = await client.execute({
       sql: `
-        SELECT id, tx_date, tx_type, category, description, amount, member_name, status
+        SELECT id, tx_date, tx_type, category, description, amount, member_name
         FROM transactions
         ORDER BY tx_date DESC, id DESC
       `,
