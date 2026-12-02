@@ -6,9 +6,6 @@ const CATEGORIES_BY_TYPE = {
   expense: ["maintenance", "fuel", "funerals", "meal", "allowance", "other"],
 };
 
-
-const ALL_CATEGORIES = [...CATEGORIES_BY_TYPE.income, ...CATEGORIES_BY_TYPE.expense];
-
 let transactions = [];
 let incomePieChart = null;
 let expensePieChart = null;
@@ -41,6 +38,14 @@ function fmtNum(val) {
   return Number.isFinite(n) ? n.toFixed(2) : "0.00";
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, '"');
+}
+
 function syncCategoryDropdown(typeId, categoryId, preferredCategory = "") {
   const typeVal = document.getElementById(typeId).value;
   const catSel = document.getElementById(categoryId);
@@ -54,6 +59,7 @@ function syncCategoryDropdown(typeId, categoryId, preferredCategory = "") {
 
 function populateYears(rows) {
   const yearSel = document.getElementById("year-select");
+  const exportYearSel = document.getElementById("export-year");
   const currentSelected = yearSel.value || String(new Date().getFullYear());
   const years = new Set([String(new Date().getFullYear())]);
 
@@ -64,8 +70,27 @@ function populateYears(rows) {
   }
 
   const sorted = [...years].sort((a, b) => b.localeCompare(a));
-  yearSel.innerHTML = sorted.map((y) => `<option value="${y}">${y}</option>`).join("");
+  const optionsHtml = sorted.map((y) => `<option value="${y}">${y}</option>`).join("");
+
+  yearSel.innerHTML = optionsHtml;
   yearSel.value = sorted.includes(currentSelected) ? currentSelected : sorted[0];
+
+  if (exportYearSel) {
+    const prevExportYear = exportYearSel.value || yearSel.value;
+    exportYearSel.innerHTML = optionsHtml;
+    exportYearSel.value = sorted.includes(prevExportYear) ? prevExportYear : yearSel.value;
+  }
+}
+
+function syncExportScopeControls() {
+  const scopeEl = document.getElementById("export-scope");
+  const monthWrap = document.getElementById("export-month-wrap");
+  const yearWrap = document.getElementById("export-year-wrap");
+  if (!scopeEl || !monthWrap || !yearWrap) return;
+
+  const isAnnual = scopeEl.value === "annual";
+  monthWrap.classList.toggle("hidden", isAnnual);
+  yearWrap.classList.toggle("hidden", !isAnnual);
 }
 
 function renderCashFlow(rows) {
@@ -260,6 +285,320 @@ function refreshPicker() {
   populateEditForm(chosen);
 }
 
+function getReportData(scope, periodValue) {
+  const filtered = transactions
+    .filter((r) => String(r.tx_date || "").startsWith(periodValue))
+    .sort((a, b) => {
+      const dCmp = String(a.tx_date || "").localeCompare(String(b.tx_date || ""));
+      return dCmp !== 0 ? dCmp : Number(a.id) - Number(b.id);
+    });
+
+  const incomeRows = filtered.filter((r) => r.tx_type === "income");
+  const expenseRows = filtered.filter((r) => r.tx_type === "expense");
+
+  const totalIncome = incomeRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const totalExpense = expenseRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+
+  return {
+    scope,
+    periodValue,
+    incomeRows,
+    expenseRows,
+    totalIncome,
+    totalExpense,
+    netCashFlow: totalIncome - totalExpense,
+  };
+}
+
+function buildRecordRowsHtml(rows, emptyLabel) {
+  if (!rows.length) {
+    return `<tr><td colspan="6" class="empty-cell">${escapeHtml(emptyLabel)}</td></tr>`;
+  }
+
+  return rows
+    .map(
+      (r) => `
+      <tr>
+        <td>${escapeHtml(r.id)}</td>
+        <td>${escapeHtml(r.tx_date)}</td>
+        <td>${escapeHtml(r.category)}</td>
+        <td>${escapeHtml(r.description)}</td>
+        <td>${escapeHtml(r.member_name)}</td>
+        <td class="num">${fmtNum(r.amount)}</td>
+      </tr>
+    `
+    )
+    .join("");
+}
+
+function buildPrintableReportHtml(data, exportedBy) {
+  const periodHeading =
+    data.scope === "annual"
+      ? `Annual Financial Report — ${data.periodValue}`
+      : `Monthly Financial Report — ${data.periodValue}`;
+  const generatedAt = new Date().toLocaleString();
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(periodHeading)}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 14mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      color: #0f172a;
+      font-size: 11pt;
+      line-height: 1.4;
+    }
+    .report-header {
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 10px;
+      margin-bottom: 16px;
+    }
+    .report-header h1 {
+      margin: 0 0 4px;
+      font-size: 16pt;
+    }
+    .meta {
+      font-size: 9.5pt;
+      color: #475569;
+    }
+    .section {
+      margin-bottom: 20px;
+    }
+    .section-title {
+      margin: 0 0 8px;
+      font-size: 12pt;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 4px;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .summary-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px;
+      background: #f8fafc;
+    }
+    .summary-label {
+      font-size: 9pt;
+      color: #475569;
+    }
+    .summary-val {
+      font-size: 13pt;
+      font-weight: 700;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.5pt;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 600;
+    }
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .subtotal-row td {
+      font-weight: 700;
+      background: #f8fafc;
+    }
+    .empty-cell {
+      text-align: center;
+      color: #64748b;
+    }
+    .verification-section {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-top: 24px;
+    }
+    .sig-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-top: 12px;
+    }
+    .sig-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 12px;
+    }
+    .sig-role {
+      font-weight: 700;
+      margin-bottom: 28px;
+    }
+    .sig-line {
+      border-top: 1px solid #0f172a;
+      padding-top: 4px;
+      font-size: 9pt;
+      color: #334155;
+      margin-bottom: 14px;
+    }
+    .sig-meta {
+      font-size: 9pt;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <header class="report-header">
+    <h1>${escapeHtml(periodHeading)}</h1>
+    <div class="meta">
+      Generated: ${escapeHtml(generatedAt)} | Exported by: ${escapeHtml(exportedBy)}
+    </div>
+  </header>
+
+  <!-- 1. Cash Flow Summary -->
+  <section class="section">
+    <h2 class="section-title">1. Cash Flow Summary</h2>
+    <div class="summary-grid">
+      <div class="summary-box">
+        <div class="summary-label">Total Income (${data.incomeRows.length} records)</div>
+        <div class="summary-val">${fmtNum(data.totalIncome)}</div>
+      </div>
+      <div class="summary-box">
+        <div class="summary-label">Total Expense (${data.expenseRows.length} records)</div>
+        <div class="summary-val">${fmtNum(data.totalExpense)}</div>
+      </div>
+      <div class="summary-box">
+        <div class="summary-label">Net Cash Flow</div>
+        <div class="summary-val">${fmtNum(data.netCashFlow)}</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Income Record List -->
+  <section class="section">
+    <h2 class="section-title">2. Income Record List</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Date</th>
+          <th>Category</th>
+          <th>Description</th>
+          <th>Member</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${buildRecordRowsHtml(data.incomeRows, "No income records for this period.")}
+        <tr class="subtotal-row">
+          <td colspan="5">Total Income</td>
+          <td class="num">${fmtNum(data.totalIncome)}</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 3. Expense Record List -->
+  <section class="section">
+    <h2 class="section-title">3. Expense Record List</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Date</th>
+          <th>Category</th>
+          <th>Description</th>
+          <th>Member</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${buildRecordRowsHtml(data.expenseRows, "No expense records for this period.")}
+        <tr class="subtotal-row">
+          <td colspan="5">Total Expense</td>
+          <td class="num">${fmtNum(data.totalExpense)}</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 4. Verification Section -->
+  <section class="section verification-section">
+    <h2 class="section-title">4. Verification Section</h2>
+    <div class="sig-grid">
+      <div class="sig-box">
+        <div class="sig-role">Person-in-Charge</div>
+        <div class="sig-line">Signature</div>
+        <div class="sig-meta">Name: ___________________________</div>
+        <div class="sig-meta" style="margin-top: 6px;">Date: ____________________________</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-role">Observer</div>
+        <div class="sig-line">Signature</div>
+        <div class="sig-meta">Name: ___________________________</div>
+        <div class="sig-meta" style="margin-top: 6px;">Date: ____________________________</div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>`;
+}
+
+async function handleGenerateReport() {
+  if (!isLoggedIn()) return;
+
+  const session = getSession();
+  const banner = document.getElementById("status-banner");
+  const scope = document.getElementById("export-scope")?.value || "monthly";
+  const periodValue =
+    scope === "annual"
+      ? document.getElementById("export-year")?.value || ""
+      : document.getElementById("export-month")?.value || "";
+
+  if (!periodValue) {
+    banner.textContent = "Please choose a valid month or year before generating the report.";
+    return;
+  }
+
+  banner.textContent = "Refreshing records and preparing printable report...";
+  await loadTransactions();
+
+  const reportData = getReportData(scope, periodValue);
+  const html = buildPrintableReportHtml(reportData, session.username);
+
+  const printWin = window.open("", "_blank");
+  if (!printWin) {
+    banner.textContent = "Pop-up blocked. Please allow pop-ups to open the printable PDF report.";
+    return;
+  }
+
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  printWin.focus();
+  printWin.print();
+
+  banner.textContent = `Prepared ${scope} report for ${periodValue} (${reportData.incomeRows.length} income, ${reportData.expenseRows.length} expense).`;
+}
+
 function openWorkspaceView(viewName) {
   if (!isLoggedIn()) return;
 
@@ -271,19 +610,21 @@ function openWorkspaceView(viewName) {
     records: document.getElementById("view-records"),
     add: document.getElementById("view-add"),
     edit: document.getElementById("view-edit"),
+    export: document.getElementById("view-export"),
   };
 
   const buttons = {
     records: document.getElementById("btn-view-records"),
     add: document.getElementById("btn-add-entry"),
     edit: document.getElementById("btn-edit-entry"),
+    export: document.getElementById("btn-export-report"),
   };
 
   for (const [key, el] of Object.entries(views)) {
-    el.classList.toggle("hidden", key !== viewName);
+    if (el) el.classList.toggle("hidden", key !== viewName);
   }
   for (const [key, btn] of Object.entries(buttons)) {
-    btn.classList.toggle("active", key === viewName);
+    if (btn) btn.classList.toggle("active", key === viewName);
   }
 
   if (viewName === "records") {
@@ -295,6 +636,10 @@ function openWorkspaceView(viewName) {
   } else if (viewName === "edit") {
     refreshPicker();
     document.getElementById("status-banner").textContent = "Find a record and update its details.";
+  } else if (viewName === "export") {
+    syncExportScopeControls();
+    document.getElementById("status-banner").textContent =
+      "Select Monthly or Annual scope to generate a printable financial report.";
   }
 }
 
@@ -314,11 +659,13 @@ function syncAuthUI() {
       "Guest view: Log in as a registered member to access actions.";
     activeView = null;
     document.getElementById("workspace-panel").classList.add("hidden");
-    for (const id of ["view-records", "view-add", "view-edit"]) {
-      document.getElementById(id).classList.add("hidden");
+    for (const id of ["view-records", "view-add", "view-edit", "view-export"]) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("hidden");
     }
-    for (const btnId of ["btn-view-records", "btn-add-entry", "btn-edit-entry"]) {
-      document.getElementById(btnId).classList.remove("active");
+    for (const btnId of ["btn-view-records", "btn-add-entry", "btn-edit-entry", "btn-export-report"]) {
+      const btn = document.getElementById(btnId);
+      if (btn) btn.classList.remove("active");
     }
   }
 }
@@ -348,7 +695,14 @@ async function loadTransactions() {
 document.addEventListener("DOMContentLoaded", () => {
   syncCategoryDropdown("add-type", "add-category");
   syncCategoryDropdown("edit-type", "edit-category");
-  document.getElementById("add-date").value = new Date().toISOString().slice(0, 10);
+  syncExportScopeControls();
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  document.getElementById("add-date").value = todayStr;
+  const exportMonthEl = document.getElementById("export-month");
+  if (exportMonthEl && !exportMonthEl.value) {
+    exportMonthEl.value = todayStr.slice(0, 7);
+  }
 
   syncAuthUI();
   loadTransactions();
@@ -388,6 +742,21 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-view-records").addEventListener("click", () => openWorkspaceView("records"));
   document.getElementById("btn-add-entry").addEventListener("click", () => openWorkspaceView("add"));
   document.getElementById("btn-edit-entry").addEventListener("click", () => openWorkspaceView("edit"));
+
+  const exportBtn = document.getElementById("btn-export-report");
+  if (exportBtn) {
+    exportBtn.addEventListener("click", () => openWorkspaceView("export"));
+  }
+
+  const exportScopeEl = document.getElementById("export-scope");
+  if (exportScopeEl) {
+    exportScopeEl.addEventListener("change", syncExportScopeControls);
+  }
+
+  const generateReportBtn = document.getElementById("btn-generate-pdf-report");
+  if (generateReportBtn) {
+    generateReportBtn.addEventListener("click", handleGenerateReport);
+  }
 
   document.getElementById("add-type").addEventListener("change", () =>
     syncCategoryDropdown("add-type", "add-category")
