@@ -31,9 +31,9 @@ function renderRows(rows) {
     tr.appendChild(createCell(row.tx_type));
     tr.appendChild(createCell(row.category));
     tr.appendChild(createCell(row.description));
-    tr.appendChild(createCell(row.member_name));
-    tr.appendChild(createCell(row.status));
     tr.appendChild(createCell(formatAmount(row.amount), "num"));
+    tr.appendChild(createCell(row.member_name));
+
     tbody.appendChild(tr);
   }
 }
