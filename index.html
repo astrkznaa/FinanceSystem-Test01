@@ -3,94 +3,318 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Organization Financial Ledger</title>
+  <title>Organization Finance Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #1e293b;
+    }
+    * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
       margin: 0;
-      padding: 1.5rem;
-      background: #f8fafc;
-      color: #0f172a;
+      padding: 1.25rem;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
     }
-    .container {
-      max-width: 960px;
+    .app {
+      max-width: 1120px;
       margin: 0 auto;
-      background: #ffffff;
-      padding: 1.5rem;
-      border-radius: 10px;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      display: grid;
+      gap: 1.25rem;
     }
-    .header-row {
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .top-bar {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 1rem;
+    }
+    .period-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.9rem;
+      margin-top: 1rem;
+    }
+    .kpi {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      background: #f8fafc;
+    }
+    .kpi-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .kpi-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 0.25rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.25rem;
+    }
+    .chart-box {
+      position: relative;
+      height: 290px;
+    }
+    .action-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
       margin-bottom: 1rem;
     }
-    button {
-      padding: 0.5rem 0.9rem;
+    button, input, select {
+      font: inherit;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
       border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      background: #f1f5f9;
+      background: #ffffff;
+      color: var(--text);
+    }
+    button {
       cursor: pointer;
+      background: #f1f5f9;
+      font-weight: 500;
     }
-    button:hover {
-      background: #e2e8f0;
+    button:hover { background: #e2e8f0; }
+    button.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
     }
-    .table-wrap {
-      overflow-x: auto;
-    }
+    .hidden { display: none; }
+    .table-wrap { overflow-x: auto; }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
     }
     th, td {
-      padding: 0.65rem 0.75rem;
-      border-bottom: 1px solid #e2e8f0;
+      padding: 0.6rem 0.7rem;
+      border-bottom: 1px solid var(--border);
       text-align: left;
     }
-    th {
-      background: #f8fafc;
-      font-weight: 600;
+    th { background: #f8fafc; font-weight: 600; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.85rem;
     }
-    .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-    .status-msg {
-      color: #475569;
-      margin: 0.5rem 0 1rem;
+    .field { display: flex; flex-direction: column; gap: 0.35rem; }
+    .field label { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    .status-banner {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
     }
   </style>
 </head>
 <body>
-  <main class="container">
-    <div class="header-row">
-      <h1>Financial Transactions</h1>
-      <button id="refresh-btn" type="button">Refresh</button>
-    </div>
+  <div class="app">
+    <!-- Cash Flow Summary -->
+    <section class="panel">
+      <div class="top-bar">
+        <h1 style="margin: 0; font-size: 1.35rem;">Organization Cash Flow</h1>
+        <div class="period-controls">
+          <label for="month-select" class="kpi-label">Month:</label>
+          <input id="month-select" type="month" value="2026-12" />
+          <label for="year-select" class="kpi-label">Year:</label>
+          <select id="year-select"></select>
+          <button id="refresh-btn" type="button">Refresh</button>
+        </div>
+      </div>
 
-    <p id="status-msg" class="status-msg">Loading records...</p>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Monthly Income (<span id="lbl-month">2026-12</span>)</div>
+          <div id="monthly-income" class="kpi-value">0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Monthly Expense (<span id="lbl-month-exp">2026-12</span>)</div>
+          <div id="monthly-expense" class="kpi-value">0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Annual Income (<span id="lbl-year">2026</span>)</div>
+          <div id="annual-income" class="kpi-value">0.00</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Annual Expense (<span id="lbl-year-exp">2026</span>)</div>
+          <div id="annual-expense" class="kpi-value">0.00</div>
+        </div>
+      </div>
+    </section>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Type</th>
-            <th>Category</th>
-            <th>Description</th>
-            <th>Member</th>
-            <th>Status</th>
-            <th class="num">Amount</th>
-          </tr>
-        </thead>
-        <tbody id="ledger-body"></tbody>
-      </table>
-    </div>
-  </main>
+    <!-- Category Percentage Graphs -->
+    <section class="charts-grid">
+      <div class="panel">
+        <h2 style="margin: 0 0 0.75rem; font-size: 1.05rem;">Income by Category (%)</h2>
+        <div class="chart-box">
+          <canvas id="income-chart"></canvas>
+        </div>
+      </div>
+      <div class="panel">
+        <h2 style="margin: 0 0 0.75rem; font-size: 1.05rem;">Expense by Category (%)</h2>
+        <div class="chart-box">
+          <canvas id="expense-chart"></canvas>
+        </div>
+      </div>
+    </section>
 
-  <script src="js/transactions.js"></script>
+    <!-- Action Views -->
+    <section class="panel">
+      <nav class="action-nav" aria-label="Ledger Actions">
+        <button id="btn-view-records" class="active" type="button">Record Details</button>
+        <button id="btn-add-entry" type="button">Add New Entry</button>
+        <button id="btn-edit-entry" type="button">Find & Edit Record</button>
+      </nav>
+
+      <p id="status-banner" class="status-banner">Loading transactions...</p>
+
+      <!-- 1. Record Details (Initial View) -->
+      <div id="view-records">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Category</th>
+                <th>Description</th>
+                <th>Member</th>
+                <th>Status</th>
+                <th class="num">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2. Add New Entry -->
+      <div id="view-add" class="hidden">
+        <form id="add-form" class="form-grid">
+          <div class="field">
+            <label for="add-date">Date</label>
+            <input id="add-date" name="tx_date" type="date" required />
+          </div>
+          <div class="field">
+            <label for="add-type">Type</label>
+            <select id="add-type" name="tx_type" required>
+              <option value="income">income</option>
+              <option value="expense">expense</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="add-category">Category</label>
+            <select id="add-category" name="category" required></select>
+          </div>
+          <div class="field">
+            <label for="add-amount">Amount</label>
+            <input id="add-amount" name="amount" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="field">
+            <label for="add-member">Member Name</label>
+            <input id="add-member" name="member_name" type="text" required />
+          </div>
+          <div class="field">
+            <label for="add-status">Status</label>
+            <select id="add-status" name="status">
+              <option value="pending">pending</option>
+              <option value="approved">approved</option>
+              <option value="void">void</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label for="add-description">Description</label>
+            <input id="add-description" name="description" type="text" required />
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button type="submit" class="active">Save New Entry</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 3. Find & Edit Record -->
+      <div id="view-edit" class="hidden">
+        <div class="form-grid" style="margin-bottom: 1rem;">
+          <div class="field" style="grid-column: 1 / -1;">
+            <label for="find-query">Find Record (by ID, description, category, or member)</label>
+            <input id="find-query" type="search" placeholder="Type ID or keyword, then pick a record below..." />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label for="record-picker">Matching Records</label>
+            <select id="record-picker"></select>
+          </div>
+        </div>
+
+        <form id="edit-form" class="form-grid">
+          <input id="edit-id" name="id" type="hidden" />
+          <div class="field">
+            <label for="edit-date">Date</label>
+            <input id="edit-date" name="tx_date" type="date" required />
+          </div>
+          <div class="field">
+            <label for="edit-type">Type</label>
+            <select id="edit-type" name="tx_type" required>
+              <option value="income">income</option>
+              <option value="expense">expense</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="edit-category">Category</label>
+            <select id="edit-category" name="category" required></select>
+          </div>
+          <div class="field">
+            <label for="edit-amount">Amount</label>
+            <input id="edit-amount" name="amount" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="field">
+            <label for="edit-member">Member Name</label>
+            <input id="edit-member" name="member_name" type="text" required />
+          </div>
+          <div class="field">
+            <label for="edit-status">Status</label>
+            <select id="edit-status" name="status">
+              <option value="pending">pending</option>
+              <option value="approved">approved</option>
+              <option value="void">void</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label for="edit-description">Description</label>
+            <input id="edit-description" name="description" type="text" required />
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button type="submit" class="active">Update Record</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/dashboard.js"></script>
 </body>
 </html>
