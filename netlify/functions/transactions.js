@@ -15,6 +15,7 @@ const ALLOWED_CATEGORIES = new Set([
 
 const ALLOWED_TYPES = new Set(["income", "expense"]);
 
+
 const client = createClient({
   url: process.env.TURSO_DATABASE_URL,
   authToken: process.env.TURSO_AUTH_TOKEN,
