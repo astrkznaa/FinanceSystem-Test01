@@ -328,6 +328,35 @@
           </div>
         </form>
       </div>
+
+      <!-- Export Printable Report (Monthly / Annual) -->
+      <div id="view-export" class="hidden">
+        <div class="form-grid">
+          <div class="field">
+            <label for="export-scope">Report Scope</label>
+            <select id="export-scope">
+              <option value="monthly">Monthly</option>
+              <option value="annual">Annual</option>
+            </select>
+          </div>
+      
+          <div id="export-month-wrap" class="field">
+            <label for="export-month">Month (YYYY-MM)</label>
+            <input id="export-month" type="month" value="2026-12" />
+          </div>
+      
+          <div id="export-year-wrap" class="field hidden">
+            <label for="export-year">Year (YYYY)</label>
+            <select id="export-year"></select>
+          </div>
+      
+          <div class="field" style="justify-content: flex-end;">
+            <button id="btn-generate-pdf-report" class="active" type="button">
+              Generate Printable Report (PDF)
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 
