@@ -1,31 +1,53 @@
 const API_URL = "/.netlify/functions/transactions";
+const SESSION_KEY = "org_finance_session";
 
-const CATEGORIES = [
-  "agency",
-  "common",
-  "personal",
-  "company",
-  "maintenance",
-  "fuel",
-  "funerals",
-  "meal",
-  "allowance",
-  "other",
-];
+const CATEGORIES_BY_TYPE = {
+  income: ["agency", "common", "personal", "company"],
+  expense: ["maintenance", "fuel", "funerals", "meal", "allowance", "other"],
+};
+
+const ALL_CATEGORIES = [...CATEGORIES_BY_TYPE.income, ...CATEGORIES_BY_TYPE.expense];
 
 let transactions = [];
-let incomeChart = null;
-let expenseChart = null;
+let incomePieChart = null;
+let expensePieChart = null;
+let activeView = null;
+
+function getSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setSession(session) {
+  if (session) {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } else {
+    sessionStorage.removeItem(SESSION_KEY);
+  }
+}
+
+function isLoggedIn() {
+  const s = getSession();
+  return Boolean(s && s.token && s.username);
+}
 
 function fmtNum(val) {
   const n = Number(val);
   return Number.isFinite(n) ? n.toFixed(2) : "0.00";
 }
 
-function populateCategories() {
-  for (const selectId of ["add-category", "edit-category"]) {
-    const sel = document.getElementById(selectId);
-    sel.innerHTML = CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("");
+function syncCategoryDropdown(typeId, categoryId, preferredCategory = "") {
+  const typeVal = document.getElementById(typeId).value;
+  const catSel = document.getElementById(categoryId);
+  const allowed = CATEGORIES_BY_TYPE[typeVal] || [];
+
+  catSel.innerHTML = allowed.map((c) => `<option value="${c}">${c}</option>`).join("");
+  if (allowed.includes(preferredCategory)) {
+    catSel.value = preferredCategory;
   }
 }
 
@@ -33,19 +55,21 @@ function populateYears(rows) {
   const yearSel = document.getElementById("year-select");
   const currentSelected = yearSel.value || String(new Date().getFullYear());
   const years = new Set([String(new Date().getFullYear())]);
+
   for (const r of rows) {
     if (r.tx_date && r.tx_date.length >= 4) {
       years.add(r.tx_date.slice(0, 4));
     }
   }
+
   const sorted = [...years].sort((a, b) => b.localeCompare(a));
   yearSel.innerHTML = sorted.map((y) => `<option value="${y}">${y}</option>`).join("");
   yearSel.value = sorted.includes(currentSelected) ? currentSelected : sorted[0];
 }
 
 function renderCashFlow(rows) {
-  const selectedMonth = document.getElementById("month-select").value; // YYYY-MM
-  const selectedYear = document.getElementById("year-select").value;   // YYYY
+  const selectedMonth = document.getElementById("month-select").value;
+  const selectedYear = document.getElementById("year-select").value;
 
   document.getElementById("lbl-month").textContent = selectedMonth || "-";
   document.getElementById("lbl-month-exp").textContent = selectedMonth || "-";
@@ -78,35 +102,42 @@ function renderCashFlow(rows) {
 }
 
 function computeCategoryPercentages(rows, type) {
-  const totalsByCat = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
+  const categories = CATEGORIES_BY_TYPE[type] || [];
+  const totals = Object.fromEntries(categories.map((c) => [c, 0]));
   let grandTotal = 0;
 
   for (const r of rows) {
     if (r.tx_type !== type) continue;
     const amt = Number(r.amount) || 0;
-    if (CATEGORIES.includes(r.category)) {
-      totalsByCat[r.category] += amt;
+    if (totals[r.category] !== undefined) {
+      totals[r.category] += amt;
       grandTotal += amt;
     }
   }
 
-  return CATEGORIES.map((c) =>
-    grandTotal > 0 ? Number(((totalsByCat[c] / grandTotal) * 100).toFixed(1)) : 0
+  const percentages = categories.map((c) =>
+    grandTotal > 0 ? Number(((totals[c] / grandTotal) * 100).toFixed(1)) : 0
   );
+
+  return { labels: categories, percentages, grandTotal };
 }
 
-function buildBarChart(canvasId, existingChart, label, percentages) {
+function buildPieChart(canvasId, existingChart, titleLabel, labels, percentages, grandTotal) {
   if (existingChart) existingChart.destroy();
   const ctx = document.getElementById(canvasId).getContext("2d");
 
+  const hasData = grandTotal > 0;
+  const chartLabels = hasData ? labels : ["No data"];
+  const chartData = hasData ? percentages : [100];
+
   return new Chart(ctx, {
-    type: "bar",
+    type: "pie",
     data: {
-      labels: CATEGORIES,
+      labels: chartLabels,
       datasets: [
         {
-          label,
-          data: percentages,
+          label: titleLabel,
+          data: chartData,
           borderWidth: 1,
         },
       ],
@@ -114,19 +145,11 @@ function buildBarChart(canvasId, existingChart, label, percentages) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      scales: {
-        y: {
-          beginAtZero: true,
-          max: 100,
-          ticks: {
-            callback: (v) => `${v}%`,
-          },
-        },
-      },
       plugins: {
         tooltip: {
           callbacks: {
-            label: (item) => `${item.dataset.label}: ${item.raw}%`,
+            label: (item) =>
+              hasData ? `${item.label}: ${item.raw}%` : "No records yet (0%)",
           },
         },
       },
@@ -134,12 +157,27 @@ function buildBarChart(canvasId, existingChart, label, percentages) {
   });
 }
 
-function renderCharts(rows) {
-  const incomePct = computeCategoryPercentages(rows, "income");
-  const expensePct = computeCategoryPercentages(rows, "expense");
+function renderPieCharts(rows) {
+  const inc = computeCategoryPercentages(rows, "income");
+  const exp = computeCategoryPercentages(rows, "expense");
 
-  incomeChart = buildBarChart("income-chart", incomeChart, "Income Share (%)", incomePct);
-  expenseChart = buildBarChart("expense-chart", expenseChart, "Expense Share (%)", expensePct);
+  incomePieChart = buildPieChart(
+    "income-pie-chart",
+    incomePieChart,
+    "Income Share (%)",
+    inc.labels,
+    inc.percentages,
+    inc.grandTotal
+  );
+
+  expensePieChart = buildPieChart(
+    "expense-pie-chart",
+    expensePieChart,
+    "Expense Share (%)",
+    exp.labels,
+    exp.percentages,
+    exp.grandTotal
+  );
 }
 
 function makeCell(text, cls = "") {
@@ -156,7 +194,7 @@ function renderTable(rows) {
   if (!rows.length) {
     const tr = document.createElement("tr");
     const td = makeCell("No transactions found.");
-    td.colSpan = 8;
+    td.colSpan = 7;
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -179,12 +217,14 @@ function populateEditForm(record) {
   if (!record) {
     document.getElementById("edit-form").reset();
     document.getElementById("edit-id").value = "";
+    syncCategoryDropdown("edit-type", "edit-category");
     return;
   }
+
   document.getElementById("edit-id").value = record.id;
   document.getElementById("edit-date").value = record.tx_date || "";
   document.getElementById("edit-type").value = record.tx_type || "expense";
-  document.getElementById("edit-category").value = record.category || "other";
+  syncCategoryDropdown("edit-type", "edit-category", record.category);
   document.getElementById("edit-amount").value = record.amount ?? "";
   document.getElementById("edit-member").value = record.member_name || "";
   document.getElementById("edit-description").value = record.description || "";
@@ -219,12 +259,19 @@ function refreshPicker() {
   populateEditForm(chosen);
 }
 
-function switchView(viewName) {
+function openWorkspaceView(viewName) {
+  if (!isLoggedIn()) return;
+
+  activeView = viewName;
+  const workspacePanel = document.getElementById("workspace-panel");
+  workspacePanel.classList.remove("hidden");
+
   const views = {
     records: document.getElementById("view-records"),
     add: document.getElementById("view-add"),
     edit: document.getElementById("view-edit"),
   };
+
   const buttons = {
     records: document.getElementById("btn-view-records"),
     add: document.getElementById("btn-add-entry"),
@@ -238,15 +285,44 @@ function switchView(viewName) {
     btn.classList.toggle("active", key === viewName);
   }
 
-  if (viewName === "edit") {
+  if (viewName === "records") {
+    renderTable(transactions);
+    document.getElementById("status-banner").textContent = `Showing ${transactions.length} record(s).`;
+  } else if (viewName === "add") {
+    syncCategoryDropdown("add-type", "add-category");
+    document.getElementById("status-banner").textContent = "Add a new transaction entry.";
+  } else if (viewName === "edit") {
     refreshPicker();
+    document.getElementById("status-banner").textContent = "Find a record and update its details.";
   }
 }
 
-async function loadData() {
-  const banner = document.getElementById("status-banner");
-  banner.textContent = "Loading transactions...";
+function syncAuthUI() {
+  const session = getSession();
+  const loggedIn = isLoggedIn();
 
+  document.getElementById("login-form").classList.toggle("hidden", loggedIn);
+  document.getElementById("logged-in-bar").classList.toggle("hidden", !loggedIn);
+  document.getElementById("action-nav").classList.toggle("hidden", !loggedIn);
+
+  if (loggedIn) {
+    document.getElementById("auth-status").textContent = "Authenticated member session active.";
+    document.getElementById("current-user-label").textContent = `Signed in as: ${session.username}`;
+  } else {
+    document.getElementById("auth-status").textContent =
+      "Guest view: Log in as a registered member to access actions.";
+    activeView = null;
+    document.getElementById("workspace-panel").classList.add("hidden");
+    for (const id of ["view-records", "view-add", "view-edit"]) {
+      document.getElementById(id).classList.add("hidden");
+    }
+    for (const btnId of ["btn-view-records", "btn-add-entry", "btn-edit-entry"]) {
+      document.getElementById(btnId).classList.remove("active");
+    }
+  }
+}
+
+async function loadTransactions() {
   try {
     const res = await fetch(API_URL);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -255,28 +331,69 @@ async function loadData() {
 
     populateYears(transactions);
     renderCashFlow(transactions);
-    renderCharts(transactions);
-    renderTable(transactions);
-    refreshPicker();
+    renderPieCharts(transactions);
 
-    banner.textContent = `Loaded ${transactions.length} record(s).`;
+    if (isLoggedIn() && activeView === "records") {
+      renderTable(transactions);
+      document.getElementById("status-banner").textContent = `Showing ${transactions.length} record(s).`;
+    } else if (isLoggedIn() && activeView === "edit") {
+      refreshPicker();
+    }
   } catch (err) {
-    console.error(err);
-    banner.textContent = "Failed to load transactions from Turso.";
+    console.error("Error loading transactions:", err);
   }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  populateCategories();
+  syncCategoryDropdown("add-type", "add-category");
+  syncCategoryDropdown("edit-type", "edit-category");
   document.getElementById("add-date").value = new Date().toISOString().slice(0, 10);
 
-  document.getElementById("btn-view-records").addEventListener("click", () => switchView("records"));
-  document.getElementById("btn-add-entry").addEventListener("click", () => switchView("add"));
-  document.getElementById("btn-edit-entry").addEventListener("click", () => switchView("edit"));
+  syncAuthUI();
+  loadTransactions();
 
-  document.getElementById("refresh-btn").addEventListener("click", loadData);
   document.getElementById("month-select").addEventListener("change", () => renderCashFlow(transactions));
   document.getElementById("year-select").addEventListener("change", () => renderCashFlow(transactions));
+  document.getElementById("refresh-btn").addEventListener("click", loadTransactions);
+
+  document.getElementById("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const username = String(formData.get("username") || "").trim();
+    const password = String(formData.get("password") || "");
+
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", username, password }),
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || "Login failed.");
+
+      setSession({ token: out.token, username: out.username });
+      e.target.reset();
+      syncAuthUI();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById("logout-btn").addEventListener("click", () => {
+    setSession(null);
+    syncAuthUI();
+  });
+
+  document.getElementById("btn-view-records").addEventListener("click", () => openWorkspaceView("records"));
+  document.getElementById("btn-add-entry").addEventListener("click", () => openWorkspaceView("add"));
+  document.getElementById("btn-edit-entry").addEventListener("click", () => openWorkspaceView("edit"));
+
+  document.getElementById("add-type").addEventListener("change", () =>
+    syncCategoryDropdown("add-type", "add-category")
+  );
+  document.getElementById("edit-type").addEventListener("change", () =>
+    syncCategoryDropdown("edit-type", "edit-category")
+  );
 
   document.getElementById("find-query").addEventListener("input", refreshPicker);
   document.getElementById("record-picker").addEventListener("change", (e) => {
@@ -286,39 +403,43 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("add-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const session = getSession();
     const banner = document.getElementById("status-banner");
-    const formData = new FormData(e.target);
-    const payload = Object.fromEntries(formData.entries());
+    const payload = Object.fromEntries(new FormData(e.target).entries());
 
     banner.textContent = "Saving new entry...";
     try {
       const res = await fetch(API_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.token || ""}`,
+        },
         body: JSON.stringify(payload),
       });
       const out = await res.json();
-      if (!res.ok) throw new Error(out.error || "Failed to add entry");
+      if (!res.ok) throw new Error(out.error || "Failed to save entry.");
 
       e.target.reset();
       document.getElementById("add-date").value = new Date().toISOString().slice(0, 10);
-      await loadData();
-      switchView("records");
+      syncCategoryDropdown("add-type", "add-category");
+
+      await loadTransactions();
+      openWorkspaceView("records");
       banner.textContent = `Added record #${out.transaction?.id ?? "new"}.`;
     } catch (err) {
-      console.error(err);
-      banner.textContent = `Error adding entry: ${err.message}`;
+      banner.textContent = `Error: ${err.message}`;
     }
   });
 
   document.getElementById("edit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const session = getSession();
     const banner = document.getElementById("status-banner");
-    const formData = new FormData(e.target);
-    const payload = Object.fromEntries(formData.entries());
+    const payload = Object.fromEntries(new FormData(e.target).entries());
 
     if (!payload.id) {
-      banner.textContent = "Select a record to update first.";
+      banner.textContent = "Select a record first.";
       return;
     }
 
@@ -326,20 +447,20 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const res = await fetch(API_URL, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.token || ""}`,
+        },
         body: JSON.stringify(payload),
       });
       const out = await res.json();
-      if (!res.ok) throw new Error(out.error || "Failed to update entry");
+      if (!res.ok) throw new Error(out.error || "Failed to update record.");
 
-      await loadData();
-      switchView("records");
+      await loadTransactions();
+      openWorkspaceView("records");
       banner.textContent = `Updated record #${payload.id}.`;
     } catch (err) {
-      console.error(err);
-      banner.textContent = `Error updating entry: ${err.message}`;
+      banner.textContent = `Error: ${err.message}`;
     }
   });
-
-  loadData();
 });
