@@ -6,6 +6,7 @@ const CATEGORIES_BY_TYPE = {
   expense: ["maintenance", "fuel", "funerals", "meal", "allowance", "other"],
 };
 
+
 const ALL_CATEGORIES = [...CATEGORIES_BY_TYPE.income, ...CATEGORIES_BY_TYPE.expense];
 
 let transactions = [];
