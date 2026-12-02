@@ -76,13 +76,26 @@
     }
     .chart-box {
       position: relative;
-      height: 290px;
+      height: 310px;
+    }
+    .auth-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .login-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
     }
     .action-nav {
       display: flex;
       flex-wrap: wrap;
       gap: 0.6rem;
-      margin-bottom: 1rem;
+      margin-top: 1rem;
     }
     button, input, select {
       font: inherit;
@@ -133,7 +146,7 @@
 </head>
 <body>
   <div class="app">
-    <!-- Cash Flow Summary -->
+    <!-- 1. Monthly & Annual Cash Flow -->
     <section class="panel">
       <div class="top-bar">
         <h1 style="margin: 0; font-size: 1.35rem;">Organization Cash Flow</h1>
@@ -166,34 +179,53 @@
       </div>
     </section>
 
-    <!-- Category Percentage Graphs -->
+    <!-- 2. Pie Charts for Income & Expense Category Percentages -->
     <section class="charts-grid">
       <div class="panel">
         <h2 style="margin: 0 0 0.75rem; font-size: 1.05rem;">Income by Category (%)</h2>
         <div class="chart-box">
-          <canvas id="income-chart"></canvas>
+          <canvas id="income-pie-chart"></canvas>
         </div>
       </div>
       <div class="panel">
         <h2 style="margin: 0 0 0.75rem; font-size: 1.05rem;">Expense by Category (%)</h2>
         <div class="chart-box">
-          <canvas id="expense-chart"></canvas>
+          <canvas id="expense-pie-chart"></canvas>
         </div>
       </div>
     </section>
 
-    <!-- Action Views -->
+    <!-- 3. Login & Protected Action Workspace -->
     <section class="panel">
-      <nav class="action-nav" aria-label="Ledger Actions">
-        <button id="btn-view-records" class="active" type="button">Record Details</button>
+      <div class="auth-row">
+        <div id="auth-status" class="kpi-label">Guest view: Log in as a registered member to access actions.</div>
+
+        <form id="login-form" class="login-form">
+          <input id="login-username" name="username" type="text" placeholder="Username" required />
+          <input id="login-password" name="password" type="password" placeholder="Password" required />
+          <button type="submit" class="active">Log In</button>
+        </form>
+
+        <div id="logged-in-bar" class="login-form hidden">
+          <span id="current-user-label" class="kpi-label"></span>
+          <button id="logout-btn" type="button">Log Out</button>
+        </div>
+      </div>
+
+      <!-- Hidden until logged in -->
+      <nav id="action-nav" class="action-nav hidden" aria-label="Ledger Actions">
+        <button id="btn-view-records" type="button">Record Details</button>
         <button id="btn-add-entry" type="button">Add New Entry</button>
         <button id="btn-edit-entry" type="button">Find & Edit Record</button>
       </nav>
+    </section>
 
-      <p id="status-banner" class="status-banner">Loading transactions...</p>
+    <!-- Dynamic Panels (Shown only after clicking an action button while logged in) -->
+    <section id="workspace-panel" class="panel hidden">
+      <p id="status-banner" class="status-banner"></p>
 
-      <!-- 1. Record Details (Initial View) -->
-      <div id="view-records">
+      <!-- Record Details (Opened only when "Record Details" is clicked) -->
+      <div id="view-records" class="hidden">
         <div class="table-wrap">
           <table>
             <thead>
@@ -204,7 +236,6 @@
                 <th>Category</th>
                 <th>Description</th>
                 <th>Member</th>
-                <th>Status</th>
                 <th class="num">Amount</th>
               </tr>
             </thead>
@@ -213,7 +244,7 @@
         </div>
       </div>
 
-      <!-- 2. Add New Entry -->
+      <!-- Add New Entry -->
       <div id="view-add" class="hidden">
         <form id="add-form" class="form-grid">
           <div class="field">
@@ -239,14 +270,6 @@
             <label for="add-member">Member Name</label>
             <input id="add-member" name="member_name" type="text" required />
           </div>
-          <div class="field">
-            <label for="add-status">Status</label>
-            <select id="add-status" name="status">
-              <option value="pending">pending</option>
-              <option value="approved">approved</option>
-              <option value="void">void</option>
-            </select>
-          </div>
           <div class="field" style="grid-column: 1 / -1;">
             <label for="add-description">Description</label>
             <input id="add-description" name="description" type="text" required />
@@ -257,12 +280,12 @@
         </form>
       </div>
 
-      <!-- 3. Find & Edit Record -->
+      <!-- Find & Edit Record -->
       <div id="view-edit" class="hidden">
         <div class="form-grid" style="margin-bottom: 1rem;">
           <div class="field" style="grid-column: 1 / -1;">
-            <label for="find-query">Find Record (by ID, description, category, or member)</label>
-            <input id="find-query" type="search" placeholder="Type ID or keyword, then pick a record below..." />
+            <label for="find-query">Find Record (by ID, date, category, description, or member)</label>
+            <input id="find-query" type="search" placeholder="Search by ID or keyword..." />
           </div>
           <div class="field" style="grid-column: 1 / -1;">
             <label for="record-picker">Matching Records</label>
@@ -294,14 +317,6 @@
           <div class="field">
             <label for="edit-member">Member Name</label>
             <input id="edit-member" name="member_name" type="text" required />
-          </div>
-          <div class="field">
-            <label for="edit-status">Status</label>
-            <select id="edit-status" name="status">
-              <option value="pending">pending</option>
-              <option value="approved">approved</option>
-              <option value="void">void</option>
-            </select>
           </div>
           <div class="field" style="grid-column: 1 / -1;">
             <label for="edit-description">Description</label>
