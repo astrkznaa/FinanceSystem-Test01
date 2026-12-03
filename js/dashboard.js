@@ -38,6 +38,18 @@ function fmtNum(val) {
   return Number.isFinite(n) ? n.toFixed(2) : "0.00";
 }
 
+function formatDisplayDate(dateStr) {
+  const parts = String(dateStr || "").split("-");
+  if (parts.length === 3 && parts[0].length === 4) {
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  }
+  return escapeHtml(dateStr);
+}
+
+function fmtRm(val) {
+  return `RM ${fmtNum(val)}`;
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&")
@@ -312,19 +324,18 @@ function getReportData(scope, periodValue) {
 
 function buildRecordRowsHtml(rows, emptyLabel) {
   if (!rows.length) {
-    return `<tr><td colspan="6" class="empty-cell">${escapeHtml(emptyLabel)}</td></tr>`;
+    return `<tr><td colspan="5" class="empty-cell">${escapeHtml(emptyLabel)}</td></tr>`;
   }
 
   return rows
     .map(
       (r) => `
       <tr>
-        <td>${escapeHtml(r.id)}</td>
-        <td>${escapeHtml(r.tx_date)}</td>
+        <td>${escapeHtml(formatDisplayDate(r.tx_date))}</td>
         <td>${escapeHtml(r.category)}</td>
         <td>${escapeHtml(r.description)}</td>
         <td>${escapeHtml(r.member_name)}</td>
-        <td class="num">${fmtNum(r.amount)}</td>
+        <td class="num">${fmtRm(r.amount)}</td>
       </tr>
     `
     )
@@ -479,15 +490,15 @@ function buildPrintableReportHtml(data, exportedBy) {
     <div class="summary-grid">
       <div class="summary-box">
         <div class="summary-label">Total Income (${data.incomeRows.length} records)</div>
-        <div class="summary-val">${fmtNum(data.totalIncome)}</div>
+        <div class="summary-val">${fmtRm(data.totalIncome)}</div>
       </div>
       <div class="summary-box">
         <div class="summary-label">Total Expense (${data.expenseRows.length} records)</div>
-        <div class="summary-val">${fmtNum(data.totalExpense)}</div>
+        <div class="summary-val">${fmtRm(data.totalExpense)}</div>
       </div>
       <div class="summary-box">
         <div class="summary-label">Net Cash Flow</div>
-        <div class="summary-val">${fmtNum(data.netCashFlow)}</div>
+        <div class="summary-val">${fmtRm(data.netCashFlow)}</div>
       </div>
     </div>
   </section>
@@ -498,7 +509,6 @@ function buildPrintableReportHtml(data, exportedBy) {
     <table>
       <thead>
         <tr>
-          <th>ID</th>
           <th>Date</th>
           <th>Category</th>
           <th>Description</th>
@@ -509,8 +519,8 @@ function buildPrintableReportHtml(data, exportedBy) {
       <tbody>
         ${buildRecordRowsHtml(data.incomeRows, "No income records for this period.")}
         <tr class="subtotal-row">
-          <td colspan="5">Total Income</td>
-          <td class="num">${fmtNum(data.totalIncome)}</td>
+          <td colspan="4">Total Income</td>
+          <td class="num">${fmtRm(data.totalIncome)}</td>
         </tr>
       </tbody>
     </table>
@@ -522,7 +532,6 @@ function buildPrintableReportHtml(data, exportedBy) {
     <table>
       <thead>
         <tr>
-          <th>ID</th>
           <th>Date</th>
           <th>Category</th>
           <th>Description</th>
@@ -533,8 +542,8 @@ function buildPrintableReportHtml(data, exportedBy) {
       <tbody>
         ${buildRecordRowsHtml(data.expenseRows, "No expense records for this period.")}
         <tr class="subtotal-row">
-          <td colspan="5">Total Expense</td>
-          <td class="num">${fmtNum(data.totalExpense)}</td>
+          <td colspan="4">Total Expense</td>
+          <td class="num">${fmtRm(data.totalExpense)}</td>
         </tr>
       </tbody>
     </table>
@@ -545,15 +554,15 @@ function buildPrintableReportHtml(data, exportedBy) {
     <h2 class="section-title">4. Verification Section</h2>
     <div class="sig-grid">
       <div class="sig-box">
-        <div class="sig-role">Person-in-Charge</div>
         <div class="sig-line">Signature</div>
         <div class="sig-meta">Name: ___________________________</div>
+        <div class="sig-meta" style="margin-top: 6px;">Position: ________________________</div>
         <div class="sig-meta" style="margin-top: 6px;">Date: ____________________________</div>
       </div>
       <div class="sig-box">
-        <div class="sig-role">Observer</div>
         <div class="sig-line">Signature</div>
         <div class="sig-meta">Name: ___________________________</div>
+        <div class="sig-meta" style="margin-top: 6px;">Position: ________________________</div>
         <div class="sig-meta" style="margin-top: 6px;">Date: ____________________________</div>
       </div>
     </div>
